@@ -53,7 +53,7 @@ All services accept the optional `entry_id` field.
 
 ## Notifications
 
-Active rules are sent to selected Home Assistant Companion devices using a stable notification tag. The notification is refreshed periodically so elapsed time stays current and temporary delivery failures can recover. Android notifications are marked persistent and are cleared by the integration when no rule is active. iOS may still allow users to dismiss notifications because that behavior is controlled by Apple.
+Active rules are sent to selected Home Assistant Companion devices using a stable notification tag. Updates are sent when the winning rule changes, and the notification shows when that rule became active. Unchanged rules do not generate recurring pushes. Android notifications are marked persistent and are cleared by the integration when no rule is active. iOS may still allow users to dismiss notifications because that behavior is controlled by Apple.
 
 ## Debugging
 
