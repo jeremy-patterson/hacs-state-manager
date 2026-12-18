@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.4](https://github.com/jeremy-patterson/hacs-state-manager/compare/v0.1.3...v0.1.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* prevent notification flooding and restore light control ([05b87f8](https://github.com/jeremy-patterson/hacs-state-manager/commit/05b87f82828dcc716e535bdf1cbc3b8d9f43aeb3))
+* prevent notification flooding and restore light control ([c0aa4bd](https://github.com/jeremy-patterson/hacs-state-manager/commit/c0aa4bd876d9f3b80544d15bef686502dbe5c001))
+
 ## [0.1.3](https://github.com/jeremy-patterson/hacs-state-manager/compare/v0.1.2...v0.1.3) (2026-10-24)
 
 
