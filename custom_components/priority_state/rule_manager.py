@@ -2,17 +2,23 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import datetime, timedelta
 import inspect
 from typing import Any
 import uuid
 
 from homeassistant.components.light import ATTR_HS_COLOR
-from homeassistant.const import SERVICE_TURN_OFF, SERVICE_TURN_ON, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import (
+    ATTR_DOMAIN,
+    EVENT_SERVICE_REGISTERED,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_OFF,
+    STATE_ON,
+)
+from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 from homeassistant.util.color import color_hs_to_RGB
@@ -29,14 +35,17 @@ class RuleManager:
         self._store = Store[dict[str, Any]](hass, STORAGE_VERSION, STORAGE_KEY)
         self._rules: list[RuleType] = []
         self._unsub_tracker: Callable[[], None] | None = None
-        self._unsub_notification_refresh: Callable[[], None] | None = None
+        self._unsub_service_registered: Callable[[], None] | None = None
         self._target_light: str | None = None
         self._target_light_expectation: tuple[str, list[float] | None] | None = None
+        self._target_light_context: Context | None = None
         self._notification_devices: list[str] = []
         self._notification_services: list[str] = []
+        self._last_notifications: dict[str, tuple[Any, ...] | None] = {}
         self._update_callbacks: list[Callable[[], None]] = []
         self._evaluation_generation = 0
         self._evaluation_lock = asyncio.Lock()
+        self._notification_lock = asyncio.Lock()
         self._storage_lock = hass.data.setdefault(STORAGE_LOCK_KEY, asyncio.Lock())
 
     @property
@@ -51,6 +60,7 @@ class RuleManager:
     def target_light(self, value: str) -> None:
         self._target_light = value
         self._target_light_expectation = None
+        self._target_light_context = None
         self._update_tracking()
 
     @property
@@ -137,10 +147,8 @@ class RuleManager:
 
     async def async_start(self) -> None:
         self._update_tracking()
-        self._unsub_notification_refresh = async_track_time_interval(
-            self.hass,
-            self._handle_notification_refresh,
-            timedelta(minutes=1),
+        self._unsub_service_registered = self.hass.bus.async_listen(
+            EVENT_SERVICE_REGISTERED, self._handle_service_registered
         )
         await self._evaluate()
         self._notify_update()
@@ -149,9 +157,9 @@ class RuleManager:
         if self._unsub_tracker:
             self._unsub_tracker()
             self._unsub_tracker = None
-        if self._unsub_notification_refresh:
-            self._unsub_notification_refresh()
-            self._unsub_notification_refresh = None
+        if self._unsub_service_registered:
+            self._unsub_service_registered()
+            self._unsub_service_registered = None
 
     def _update_tracking(self) -> None:
         if self._unsub_tracker:
@@ -168,12 +176,23 @@ class RuleManager:
     def _handle_state_change(self, event: Any) -> None:
         entity_id = event.data.get("entity_id")
         rule_entity_ids = {r["entity_id"] for r in self._rules if r.get("entity_id")}
-        if (
-            entity_id == self._target_light
-            and entity_id not in rule_entity_ids
-            and self._target_light_state_matches(event.data.get("new_state"))
-        ):
-            return
+        if entity_id == self._target_light and entity_id not in rule_entity_ids:
+            old_state = event.data.get("old_state")
+            new_state = event.data.get("new_state")
+            if self._target_light_state_matches(new_state) or (
+                self._target_light_context is not None
+                and new_state is not None
+                and new_state.context.id == self._target_light_context.id
+            ):
+                self._notify_update()
+                return
+            if (
+                old_state is not None
+                and new_state is not None
+                and old_state.state == new_state.state
+                and old_state.attributes.get(ATTR_HS_COLOR) == new_state.attributes.get(ATTR_HS_COLOR)
+            ):
+                return
 
         if self.debug:
             entity_id = entity_id or "?"
@@ -181,115 +200,75 @@ class RuleManager:
             state = new_state.state if new_state else "unknown"
             LOGGER.debug("State change: %s → %s, re-evaluating", entity_id, state)
         self._evaluation_generation += 1
-        self.hass.async_create_task(self._evaluate(self._evaluation_generation, notify=entity_id != self._target_light))
+        self.hass.async_create_task(self._evaluate(self._evaluation_generation))
 
     @callback
-    def _handle_notification_refresh(self, _now: datetime) -> None:
-        self.hass.async_create_task(self._async_refresh_notification())
+    def _handle_service_registered(self, event: Event) -> None:
+        if event.data.get(ATTR_DOMAIN) == "notify" and (self._notification_services or self._notification_devices):
+            self.hass.async_create_task(self._async_refresh_notification())
 
-    async def _evaluate(self, generation: int | None = None, notify: bool = True) -> None:
+    async def _evaluate(self, generation: int | None = None) -> None:
         if generation is None:
             self._evaluation_generation += 1
             generation = self._evaluation_generation
 
         async with self._evaluation_lock:
-            await self._async_evaluate(generation, notify)
+            await self._async_evaluate(generation)
+        if generation == self._evaluation_generation:
+            await self._async_refresh_notification()
 
-    async def _async_evaluate(self, generation: int, notify: bool = True) -> None:
+    def _active_rules(self) -> list[RuleType]:
+        return [
+            rule
+            for rule in self._rules
+            if rule.get("enabled", True)
+            and (state := self.hass.states.get(rule["entity_id"]))
+            and state.state == STATE_ON
+        ]
+
+    async def _async_evaluate(self, generation: int) -> None:
         if not self._target_light or generation != self._evaluation_generation:
             return
 
-        active: list[RuleType] = []
-        for rule in self._rules:
-            if not rule.get("enabled", True):
-                if self.debug:
-                    LOGGER.debug("  Skip disabled: %s", rule["name"])
-                continue
-            state = self.hass.states.get(rule["entity_id"])
-            if state and state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-                if self.debug:
-                    LOGGER.debug("Rule %s is temporarily unavailable; retaining current output", rule["name"])
-                return
-            is_on = state and state.state == STATE_ON
-            if self.debug:
-                LOGGER.debug(
-                    "  Rule %s (P%d): %s = %s",
-                    rule["name"],
-                    int(rule["priority"]),
-                    rule["entity_id"],
-                    "on" if is_on else "off",
-                )
-            if is_on:
-                active.append(rule)
-
-        if not active:
-            self._target_light_expectation = (STATE_OFF, None)
-            if self.debug:
-                LOGGER.debug(
-                    "No active rules → turning off %s",
-                    self._target_light,
-                )
-            await self.hass.services.async_call(
-                "light",
-                SERVICE_TURN_OFF,
-                {"entity_id": self._target_light},
-                blocking=True,
-            )
-            if generation != self._evaluation_generation:
-                return
-            if notify:
-                await self._async_send_live_update(None)
-            self._notify_update()
-            return
-
-        winner = min(active, key=lambda r: r["priority"])
-        tied_rules = [rule for rule in active if rule["priority"] == winner["priority"]]
-        if len(tied_rules) > 1:
+        active = self._active_rules()
+        winner = min(active, key=lambda r: r["priority"]) if active else None
+        tied_rules = [rule for rule in active if winner and rule["priority"] == winner["priority"]]
+        if winner and len(tied_rules) > 1:
             LOGGER.warning(
                 "Rules %s share priority %s; using the first configured rule: %s",
                 ", ".join(rule["name"] for rule in tied_rules),
                 winner["priority"],
                 winner["name"],
             )
-        self._target_light_expectation = (STATE_ON, list(winner["hs_color"]))
+        expectation = (STATE_ON, list(winner["hs_color"])) if winner else (STATE_OFF, None)
+        self._target_light_expectation = expectation
         if self.debug:
-            LOGGER.debug(
-                "Winner: %s (P%d, HS=%s) → %s",
-                winner["name"],
-                int(winner["priority"]),
-                winner["hs_color"],
-                self._target_light,
+            LOGGER.debug("Winner: %s → %s (%s)", winner["name"] if winner else None, self._target_light, expectation)
+        if not self._target_light_state_matches(self.hass.states.get(self._target_light)):
+            service_data: dict[str, Any] = {"entity_id": self._target_light}
+            if winner:
+                service_data[ATTR_HS_COLOR] = winner["hs_color"]
+            self._target_light_context = Context()
+            await self.hass.services.async_call(
+                "light",
+                SERVICE_TURN_ON if winner else SERVICE_TURN_OFF,
+                service_data,
+                blocking=True,
+                context=self._target_light_context,
             )
-        await self.hass.services.async_call(
-            "light",
-            SERVICE_TURN_ON,
-            {
-                "entity_id": self._target_light,
-                ATTR_HS_COLOR: winner["hs_color"],
-            },
-            blocking=True,
-        )
         if generation != self._evaluation_generation:
             return
-        if notify:
-            await self._async_send_live_update(winner)
         self._notify_update()
 
     async def _async_refresh_notification(self) -> None:
-        async with self._evaluation_lock:
+        async with self._notification_lock:
             if not self._target_light:
                 return
+            if not (self._notification_services or self._notification_devices):
+                self._last_notifications.clear()
+                return
 
-            active: list[RuleType] = []
-            for rule in self._rules:
-                if not rule.get("enabled", True):
-                    continue
-                state = self.hass.states.get(rule["entity_id"])
-                if state and state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-                    return
-                if state and state.state == STATE_ON:
-                    active.append(rule)
-
+            active = self._active_rules()
             winner = min(active, key=lambda r: r["priority"]) if active else None
             await self._async_send_live_update(winner)
 
@@ -304,7 +283,12 @@ class RuleManager:
             return True
 
         actual_color = state.attributes.get(ATTR_HS_COLOR)
-        return actual_color == expected_color
+        if actual_color is None:
+            return False
+        actual_hue, actual_saturation = actual_color
+        expected_hue, expected_saturation = expected_color
+        hue_difference = abs((actual_hue - expected_hue + 180) % 360 - 180)
+        return abs(actual_saturation - expected_saturation) <= 1 and (expected_saturation <= 1 or hue_difference <= 1)
 
     async def _async_send_live_update(self, winner: RuleType | None) -> None:
         if not self._target_light:
@@ -313,20 +297,18 @@ class RuleManager:
         light_state = self.hass.states.get(self._target_light)
         light_name = light_state.name if light_state else self._target_light.split(".", 1)[-1].replace("_", " ").title()
         tag = f"priority-state-{self.entry_id}"
+        signature: tuple[Any, ...] | None
         if winner:
             active_state = self.hass.states.get(winner["entity_id"])
-            duration = self._format_active_duration(active_state.last_changed if active_state else None)
-            message = f"{winner['name']} · active for {duration}"
+            started = active_state.last_changed if active_state else None
+            message = winner["name"]
+            if started is not None:
+                message += f" · active since {dt_util.as_local(started).strftime('%b %d, %H:%M')}"
             rgb = color_hs_to_RGB(*winner["hs_color"])
             color = f"#{rgb[0]:02x}{rgb[1]:02x}{rgb[2]:02x}"
             notification_icon = self._entity_notification_icon(active_state)
-        else:
-            message = "No active rules"
-            color = "#808080"
-            notification_icon = self._entity_notification_icon(light_state)
-
-        service_data = (
-            {
+            signature = (winner["id"], winner["name"], started, light_name, color, notification_icon)
+            service_data = {
                 "title": f"Priority State · {light_name}",
                 "message": message,
                 "data": {
@@ -340,12 +322,12 @@ class RuleManager:
                     "color": color,
                 },
             }
-            if winner
-            else {
+        else:
+            signature = None
+            service_data = {
                 "message": "clear_notification",
                 "data": {"tag": tag},
             }
-        )
         services = set(self._notification_services)
         device_registry = dr.async_get(self.hass)
         for device_id in self._notification_devices:
@@ -366,7 +348,14 @@ class RuleManager:
                 service_name = f"mobile_app_{mobile_app_id}"
                 services.add(f"notify.{service_name}")
 
+        self._last_notifications = {
+            service: last_signature
+            for service, last_signature in self._last_notifications.items()
+            if service in services
+        }
         for service in services:
+            if service in self._last_notifications and self._last_notifications[service] == signature:
+                continue
             domain, service_name = service.split(".", 1)
             if not self.hass.services.has_service(domain, service_name):
                 if self.debug:
@@ -376,32 +365,8 @@ class RuleManager:
                 await self.hass.services.async_call(domain, service_name, service_data, blocking=True)
             except HomeAssistantError:
                 LOGGER.warning("Failed to deliver notification using %s", service, exc_info=True)
-
-    @staticmethod
-    def _format_active_duration(started: datetime | None) -> str:
-        if started is None:
-            return "an unknown amount of time"
-
-        seconds = max(0, int((dt_util.utcnow() - started).total_seconds()))
-        if seconds < 60:
-            return "less than a minute"
-        minutes = seconds // 60
-        if minutes < 60:
-            unit = "minute" if minutes == 1 else "minutes"
-            return f"{minutes} {unit}"
-        hours, remaining_minutes = divmod(minutes, 60)
-        if hours < 24:
-            unit = "hour" if hours == 1 else "hours"
-            if remaining_minutes:
-                minute_unit = "minute" if remaining_minutes == 1 else "minutes"
-                return f"{hours} {unit} {remaining_minutes} {minute_unit}"
-            return f"{hours} {unit}"
-        days, remaining_hours = divmod(hours, 24)
-        day_unit = "day" if days == 1 else "days"
-        if remaining_hours:
-            hour_unit = "hour" if remaining_hours == 1 else "hours"
-            return f"{days} {day_unit} {remaining_hours} {hour_unit}"
-        return f"{days} {day_unit}"
+            else:
+                self._last_notifications[service] = signature
 
     @staticmethod
     def _entity_notification_icon(state: Any | None) -> str:

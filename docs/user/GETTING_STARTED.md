@@ -32,7 +32,7 @@ entry_id: 01JEXAMPLEENTRYID
 
 ## Notifications
 
-When a rule is active, selected mobile devices receive a tagged live notification showing the winning rule and elapsed active time. The notification is refreshed periodically, and when no rule is active Priority State sends the clear command for that tag.
+When a rule is active, selected mobile devices receive a tagged live notification showing the winning rule and when it became active. The notification changes when the winning rule changes. When no rule is active, Priority State clears that tag once.
 
 On iOS, notification dismissal and background delivery are controlled by the operating system. Keep Background App Refresh enabled for reliable clearing.
 
