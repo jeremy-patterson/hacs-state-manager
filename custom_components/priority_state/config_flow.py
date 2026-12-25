@@ -20,6 +20,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TimeSelector,
 )
 from homeassistant.util.color import color_hs_to_RGB, color_RGB_to_hs
 
@@ -112,6 +113,8 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
                 return await self.async_step_clear_rules()
             if action == "debug_mode":
                 return await self.async_step_debug_mode()
+            if action == "quiet_hours":
+                return await self.async_step_quiet_hours()
             return self.async_abort(reason="unknown_action")
 
         menu_options: dict[str, str] = {
@@ -133,6 +136,7 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
 
         debug_on = self._config_entry.data.get("debug", False)
         menu_options["debug_mode"] = "Disable debug mode" if debug_on else "Enable debug mode"
+        menu_options["quiet_hours"] = "Configure quiet hours"
 
         return self.async_show_menu(
             step_id="init",
@@ -141,6 +145,7 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
                 "target_light": self._config_entry.data.get("target_light", "Not set"),
                 "rule_count": str(len(manager.rules)),
                 "active_rule": active_rule,
+                "quiet_control": manager.quiet_control_summary,
             },
         )
 
@@ -254,6 +259,33 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
             ),
         )
 
+    async def async_step_quiet_hours(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            self.hass.config_entries.async_update_entry(self._config_entry, options=user_input)
+            await self.hass.data[DOMAIN][self._config_entry.entry_id].async_quiet_hours_updated()
+            return await self.async_step_init()
+
+        options = self._config_entry.options
+        return self.async_show_form(
+            step_id="quiet_hours",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "quiet_hours_enabled", default=options.get("quiet_hours_enabled", False)
+                    ): BooleanSelector(),
+                    vol.Optional("quiet_mode_entity", default=options.get("quiet_mode_entity")): EntitySelector(
+                        EntitySelectorConfig(domain=["binary_sensor", "input_boolean", "switch"])
+                    ),
+                    vol.Required(
+                        "quiet_hours_start", default=options.get("quiet_hours_start", "22:00:00")
+                    ): TimeSelector(),
+                    vol.Required(
+                        "quiet_hours_end", default=options.get("quiet_hours_end", "08:00:00")
+                    ): TimeSelector(),
+                }
+            ),
+        )
+
     async def async_step_change_light(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             new_data = {
@@ -310,7 +342,7 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
                 vol.Required("name"): TextSelector(),
                 vol.Required("entity_id"): EntitySelector(),
                 vol.Required("priority"): NumberSelector(
-                    NumberSelectorConfig(min=0, max=100, mode=NumberSelectorMode.BOX)
+                    NumberSelectorConfig(min=0, mode=NumberSelectorMode.BOX)
                 ),
                 vol.Required("rgb_color", default=[255, 255, 255]): ColorRGBSelector(),
                 vol.Optional("enabled", default=True): BooleanSelector(),
@@ -355,7 +387,7 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
                 vol.Required("name", default=rule["name"]): TextSelector(),
                 vol.Required("entity_id", default=rule["entity_id"]): EntitySelector(),
                 vol.Required("priority", default=rule["priority"]): NumberSelector(
-                    NumberSelectorConfig(min=0, max=100, mode=NumberSelectorMode.BOX)
+                    NumberSelectorConfig(min=0, mode=NumberSelectorMode.BOX)
                 ),
                 vol.Required("rgb_color", default=default_rgb): ColorRGBSelector(),
                 vol.Optional("enabled", default=rule.get("enabled", True)): BooleanSelector(),
