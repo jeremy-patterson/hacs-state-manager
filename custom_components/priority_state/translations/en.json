@@ -22,7 +22,7 @@
     "step": {
       "init": {
         "title": "Manage Priority State",
-        "description": "**Target light:** {target_light}\n**Configured rules:** {rule_count}\n**Active rule:** {active_rule}"
+        "description": "**Target light:** {target_light}\n**Configured rules:** {rule_count}\n**Active rule:** {active_rule}\n**Quiet control:** {quiet_control}"
       },
       "change_light": {
         "title": "Change target light",
@@ -38,6 +38,19 @@
           "notification_devices": "Notification devices"
         }
       },
+      "quiet_hours": {
+        "title": "Configure quiet hours",
+        "description": "During this time, active rules with priority 100 or higher are ignored. Rules below 100 remain active. If a quiet mode entity is selected, its state controls quiet hours instead of this schedule.",
+        "data": {
+          "quiet_hours_enabled": "Enable quiet hours",
+          "quiet_mode_entity": "Quiet mode entity",
+          "quiet_hours_start": "Start time",
+          "quiet_hours_end": "End time"
+        },
+        "data_description": {
+          "quiet_mode_entity": "When this entity is on, quiet hours are active. When off, the schedule is ignored. Supports binary sensors, input booleans, and switches."
+        }
+      },
       "add_rule": {
         "title": "Add a rule",
         "description": "When the watched entity is `on`, the light will change to this color.",
@@ -49,7 +62,7 @@
           "enabled": "Enabled"
         },
         "data_description": {
-          "priority": "Lower numbers win when multiple watched entities are on.",
+          "priority": "Lower numbers win when multiple watched entities are on. Priorities below 100 bypass quiet hours; 100 or higher follows quiet hours.",
           "enabled": "Disabled rules are ignored without deleting them."
         }
       },
@@ -64,7 +77,7 @@
           "enabled": "Enabled"
         },
         "data_description": {
-          "priority": "Lower numbers win when multiple watched entities are on.",
+          "priority": "Lower numbers win when multiple watched entities are on. Priorities below 100 bypass quiet hours; 100 or higher follows quiet hours.",
           "enabled": "Disabled rules are ignored without deleting them."
         }
       },

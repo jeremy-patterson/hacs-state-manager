@@ -18,12 +18,12 @@ from homeassistant.const import (
 from homeassistant.core import Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util, slugify
 from homeassistant.util.color import color_hs_to_RGB
 
-from .const import LOGGER, STORAGE_KEY, STORAGE_LOCK_KEY, STORAGE_VERSION
+from .const import LOGGER, QUIET_HOURS_PRIORITY_THRESHOLD, STORAGE_KEY, STORAGE_LOCK_KEY, STORAGE_VERSION
 
 RuleType = dict[str, Any]
 
@@ -36,6 +36,7 @@ class RuleManager:
         self._rules: list[RuleType] = []
         self._unsub_tracker: Callable[[], None] | None = None
         self._unsub_service_registered: Callable[[], None] | None = None
+        self._unsub_time_change: Callable[[], None] | None = None
         self._target_light: str | None = None
         self._target_light_expectation: tuple[str, list[float] | None] | None = None
         self._target_light_context: Context | None = None
@@ -85,6 +86,56 @@ class RuleManager:
     def debug(self) -> bool:
         entry = self.hass.config_entries.async_get_entry(self.entry_id)
         return bool(entry and entry.data.get("debug", False))
+
+    @property
+    def quiet_hours(self) -> tuple[bool, str, str]:
+        entry = self.hass.config_entries.async_get_entry(self.entry_id)
+        options = entry.options if entry else {}
+        return (
+            bool(options.get("quiet_hours_enabled", False)),
+            options.get("quiet_hours_start", "22:00:00"),
+            options.get("quiet_hours_end", "08:00:00"),
+        )
+
+    @property
+    def quiet_mode_entity(self) -> str | None:
+        entry = self.hass.config_entries.async_get_entry(self.entry_id)
+        options = entry.options if entry else {}
+        return options.get("quiet_mode_entity") or None
+
+    def is_quiet_hours(self) -> bool:
+        if quiet_mode_entity := self.quiet_mode_entity:
+            state = self.hass.states.get(quiet_mode_entity)
+            return bool(state and state.state == STATE_ON)
+
+        enabled, start_value, end_value = self.quiet_hours
+        if not enabled:
+            return False
+
+        start = dt_util.parse_time(start_value)
+        end = dt_util.parse_time(end_value)
+        if start is None or end is None or start == end:
+            return False
+
+        now = dt_util.now().time()
+        if start < end:
+            return start <= now < end
+        return now >= start or now < end
+
+    @property
+    def quiet_control_summary(self) -> str:
+        if quiet_mode_entity := self.quiet_mode_entity:
+            state = self.hass.states.get(quiet_mode_entity)
+            state_value = state.state if state else "not found"
+            quiet_state = "active" if state and state.state == STATE_ON else "inactive"
+            return f"Entity {quiet_mode_entity} is {state_value}; quiet mode {quiet_state}"
+
+        enabled, start_value, end_value = self.quiet_hours
+        if not enabled:
+            return "Disabled"
+
+        quiet_state = "active" if self.is_quiet_hours() else "inactive"
+        return f"Schedule {start_value[:5]}–{end_value[:5]}; quiet mode {quiet_state}"
 
     def async_debug_updated(self) -> None:
         self._notify_update()
@@ -147,6 +198,7 @@ class RuleManager:
 
     async def async_start(self) -> None:
         self._update_tracking()
+        self._unsub_time_change = async_track_time_change(self.hass, self._handle_time_change, second=0)
         self._unsub_service_registered = self.hass.bus.async_listen(
             EVENT_SERVICE_REGISTERED, self._handle_service_registered
         )
@@ -160,6 +212,15 @@ class RuleManager:
         if self._unsub_service_registered:
             self._unsub_service_registered()
             self._unsub_service_registered = None
+        if self._unsub_time_change:
+            self._unsub_time_change()
+            self._unsub_time_change = None
+
+    @callback
+    def _handle_time_change(self, now: Any) -> None:
+        del now
+        self._evaluation_generation += 1
+        self.hass.async_create_task(self._evaluate(self._evaluation_generation))
 
     def _update_tracking(self) -> None:
         if self._unsub_tracker:
@@ -167,6 +228,8 @@ class RuleManager:
             self._unsub_tracker = None
 
         entity_ids = {r["entity_id"] for r in self._rules if r.get("entity_id")}
+        if self.quiet_mode_entity:
+            entity_ids.add(self.quiet_mode_entity)
         if self._target_light:
             entity_ids.add(self._target_light)
         if entity_ids:
@@ -222,6 +285,7 @@ class RuleManager:
             rule
             for rule in self._rules
             if rule.get("enabled", True)
+            and (not self.is_quiet_hours() or rule["priority"] < QUIET_HOURS_PRIORITY_THRESHOLD)
             and (state := self.hass.states.get(rule["entity_id"]))
             and state.state == STATE_ON
         ]
@@ -419,6 +483,10 @@ class RuleManager:
         }.get(domain, "mdi:lightbulb")
 
     async def async_refresh(self) -> None:
+        await self._evaluate()
+
+    async def async_quiet_hours_updated(self) -> None:
+        self._update_tracking()
         await self._evaluate()
 
     async def async_add_rule(

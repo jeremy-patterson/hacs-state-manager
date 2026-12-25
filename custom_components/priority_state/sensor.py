@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, QUIET_HOURS_PRIORITY_THRESHOLD
 from .rule_manager import RuleManager
 
 
@@ -63,6 +63,12 @@ class PriorityStateSensor(SensorEntity):
             "winner": winner["id"] if winner else None,
             "winner_name": winner["name"] if winner else None,
             "debug": self._manager.debug,
+            "quiet_hours_enabled": self._manager.quiet_hours[0] or self._manager.quiet_mode_entity is not None,
+            "quiet_hours_start": self._manager.quiet_hours[1],
+            "quiet_hours_end": self._manager.quiet_hours[2],
+            "quiet_hours_active": self._manager.is_quiet_hours(),
+            "quiet_mode_entity": self._manager.quiet_mode_entity,
+            "quiet_control_summary": self._manager.quiet_control_summary,
         }
 
     def _get_winner(self) -> dict[str, Any] | None:
@@ -71,6 +77,8 @@ class PriorityStateSensor(SensorEntity):
         active: list[dict[str, Any]] = []
         for rule in self._manager.rules:
             if not rule.get("enabled", True):
+                continue
+            if self._manager.is_quiet_hours() and rule["priority"] >= QUIET_HOURS_PRIORITY_THRESHOLD:
                 continue
             state = self.hass.states.get(rule["entity_id"])
             if state and state.state == "on":
