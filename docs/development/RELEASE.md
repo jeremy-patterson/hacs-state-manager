@@ -6,7 +6,11 @@ This document describes the release process for this integration, including auto
 
 Releases are managed with [release-please](https://github.com/googleapis/release-please), which automates version bumping and changelog generation based on [Conventional Commits](https://www.conventionalcommits.org/). An optional local script enhances release notes using GitHub Copilot CLI.
 
-**Version source of truth:** `custom_components/ha_integration_domain/manifest.json`
+Home Assistant 2026.11 and later distribute custom integrations through the built-in Marketplace. The Marketplace and earlier HACS versions use the same repository layout, `hacs.json`, and GitHub releases. Release Please keeps the integration manifest version in sync with the release tag, and the full `custom_components/priority_state/` directory is distributed from that release.
+
+For inclusion in the shared Marketplace catalog, both HACS validation and hassfest must pass before publishing a full release. Users can already add the repository from a link. See the [Marketplace catalog submission guide](https://contributors.home-assistant.io/marketplace/guides/catalog/) for the separate catalog submission process.
+
+**Version source of truth:** `custom_components/priority_state/manifest.json`
 
 ## How It Works
 

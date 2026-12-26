@@ -67,6 +67,14 @@ class PriorityStateCard extends HTMLElement {
           padding: 2px 6px;
           border-radius: 3px;
         }
+        .quiet-badge {
+          font-size: 10px;
+          font-weight: 600;
+          background: var(--warning-color, #ff9800);
+          color: var(--primary-text-color, #000);
+          padding: 2px 6px;
+          border-radius: 3px;
+        }
         .debug-badge {
           font-size: 10px;
           font-weight: 600;
@@ -331,6 +339,9 @@ class PriorityStateCard extends HTMLElement {
     const winnerId = attr.winner;
     const winnerName = attr.winner_name;
     const isDebug = attr.debug;
+    const quietHoursEnabled = attr.quiet_hours_enabled;
+    const quietHoursActive = attr.quiet_hours_active;
+    const quietControlSummary = attr.quiet_control_summary;
 
     let lightColorHex = "";
     if (lightColor && lightState === "on") {
@@ -347,6 +358,8 @@ class PriorityStateCard extends HTMLElement {
     }
     html += `  </span>`;
     html += `</div>`;
+
+    html += `<div class="light-status">Quiet control: ${this._escape(quietControlSummary)}</div>`;
 
     html += `<div class="light-status">`;
     html += `  Target: ${this._escape(targetLight || "Not set")}`;
@@ -370,6 +383,7 @@ class PriorityStateCard extends HTMLElement {
         const isEnabled = rule.enabled !== false;
         const entityState = this._hass.states[rule.entity_id];
         const isOn = entityState && entityState.state === "on";
+        const isSuppressed = isEnabled && isOn && quietHoursActive && rule.priority >= 100;
         const swatchColor = this._hsToHex(rule.hs_color);
 
         html += `<div class="rule-row${isWinner ? " winner" : ""}">`;
@@ -380,6 +394,12 @@ class PriorityStateCard extends HTMLElement {
         html += `      P${rule.priority} &middot; ${this._escape(rule.entity_id)}`;
         if (!isEnabled) {
           html += `      <span class="disabled-label">Disabled</span>`;
+        }
+        if (rule.priority < 100 && quietHoursEnabled) {
+          html += `      <span class="winner-badge">Bypasses quiet hours</span>`;
+        }
+        if (isSuppressed) {
+          html += `      <span class="quiet-badge">Suppressed by quiet hours</span>`;
         }
         html += `    </div>`;
         html += `  </div>`;
@@ -432,7 +452,7 @@ class PriorityStateCard extends HTMLElement {
     html += `    <datalist id="entity-list">${entityOptions}</datalist>`;
     html += `  </div>`;
     html += `  <div class="form-row">`;
-    html += `    <label>Priority (lower = higher priority)</label>`;
+    html += `    <label>Priority (lower = higher; below 100 bypasses quiet hours)</label>`;
     html += `    <input id="f-priority" type="number" value="${priority}" min="1" step="1">`;
     html += `  </div>`;
     html += `  <div class="form-row">`;

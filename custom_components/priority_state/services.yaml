@@ -17,11 +17,12 @@ add_rule:
       selector:
         entity:
     priority:
+      name: Priority
+      description: Lower values win. Values below 100 bypass quiet hours.
       required: true
       selector:
         number:
           min: 0
-          max: 100
     rgb_color:
       required: true
       selector:
@@ -69,11 +70,12 @@ update_rule:
       selector:
         entity:
     priority:
+      name: Priority
+      description: Lower values win. Values below 100 bypass quiet hours.
       required: false
       selector:
         number:
           min: 0
-          max: 100
     rgb_color:
       required: false
       selector:
