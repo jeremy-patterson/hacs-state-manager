@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.5](https://github.com/jeremy-patterson/hacs-state-manager/compare/v0.1.4...v0.1.5) (2026-12-26)
+
+
+### Features
+
+* **priority-state:** add configurable quiet hours ([baeb896](https://github.com/jeremy-patterson/hacs-state-manager/commit/baeb896896e43a0c5eb60192179666c971342ed3))
+* **priority-state:** add configurable quiet hours ([2cb4e1c](https://github.com/jeremy-patterson/hacs-state-manager/commit/2cb4e1c809ade948ddaa4ebd90889c753b8dab9c))
+* **priority-state:** add Marketplace distribution support ([0ac1a4e](https://github.com/jeremy-patterson/hacs-state-manager/commit/0ac1a4e5a005b75d28556c975cf000b1cfa1f1e7))
+
 ## [0.1.4](https://github.com/jeremy-patterson/hacs-state-manager/compare/v0.1.3...v0.1.4) (2026-12-18)
 
 
