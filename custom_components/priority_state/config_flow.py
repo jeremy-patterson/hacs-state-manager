@@ -279,9 +279,7 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
                     vol.Required(
                         "quiet_hours_start", default=options.get("quiet_hours_start", "22:00:00")
                     ): TimeSelector(),
-                    vol.Required(
-                        "quiet_hours_end", default=options.get("quiet_hours_end", "08:00:00")
-                    ): TimeSelector(),
+                    vol.Required("quiet_hours_end", default=options.get("quiet_hours_end", "08:00:00")): TimeSelector(),
                 }
             ),
         )
@@ -341,9 +339,7 @@ class PriorityStateOptionsFlowHandler(OptionsFlow):
             {
                 vol.Required("name"): TextSelector(),
                 vol.Required("entity_id"): EntitySelector(),
-                vol.Required("priority"): NumberSelector(
-                    NumberSelectorConfig(min=0, mode=NumberSelectorMode.BOX)
-                ),
+                vol.Required("priority"): NumberSelector(NumberSelectorConfig(min=0, mode=NumberSelectorMode.BOX)),
                 vol.Required("rgb_color", default=[255, 255, 255]): ColorRGBSelector(),
                 vol.Optional("enabled", default=True): BooleanSelector(),
             }

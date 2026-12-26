@@ -1,6 +1,10 @@
 # Priority State
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jeremy-patterson&repository=hacs-state-manager&category=integration)
+<!-- ha-marketplace:exclude-start -->
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=jeremy-patterson&repository=hacs-state-manager&category=integration)
+
+<!-- ha-marketplace:exclude-end -->
 
 A Home Assistant custom integration that controls a light's color based on priority rules. When a watched entity turns on, its assigned rule fires and sets the target light to that rule's color. If multiple entities are on simultaneously, the lowest priority number wins. If no entities are active, the light turns off.
 
@@ -15,11 +19,22 @@ A Home Assistant custom integration that controls a light's color based on prior
 - **Live notifications** — mirror the active rule to Home Assistant Companion Live Activities on one or more mobile devices
 - **Services** — add, update, and remove rules programmatically via Developer Tools
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Installation
 
-### HACS (recommended)
+### Marketplace (recommended for Home Assistant 2026.11 and later)
 
-1. Click the badge above or go to **HACS → Integrations → three dots → Custom repositories**
+1. Click the Marketplace badge above or open **Settings → Marketplace**.
+2. Select **Add from link** and enter `https://github.com/jeremy-patterson/hacs-state-manager`. Choose **Integration** if prompted.
+3. Open **Priority State** and select **Install**.
+4. Continue to setup. For updates, restart Home Assistant when prompted.
+
+If you previously installed Priority State through HACS, Home Assistant automatically migrates it to the Marketplace when you upgrade to 2026.11 or later.
+
+### HACS (Home Assistant 2026.4 through 2026.10)
+
+1. [Open Priority State in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=jeremy-patterson&repository=hacs-state-manager&category=integration) or go to **HACS → three dots → Custom repositories**
 2. Add `https://github.com/jeremy-patterson/hacs-state-manager` with category **Integration**
 3. Click **Install** on Priority State
 4. Restart Home Assistant
@@ -27,6 +42,8 @@ A Home Assistant custom integration that controls a light's color based on prior
 ### Manual
 
 Copy the `custom_components/priority_state/` directory into your Home Assistant's `custom_components/` directory and restart.
+
+<!-- ha-marketplace:exclude-end -->
 
 ## Usage
 
@@ -43,7 +60,7 @@ Copy the `custom_components/priority_state/` directory into your Home Assistant'
 
 ### Lovelace Card
 
-The card is bundled and auto-registered with Lovelace on restart. No manual resource setup needed — it just appears in the card picker.
+The card is bundled and registered with Lovelace when the integration is set up. No manual resource setup needed — it just appears in the card picker.
 
 1. Edit a dashboard, click **Add Card**
 2. Search for **Priority State**

@@ -2,7 +2,9 @@
 
 ## Installation
 
-Install **Priority State** through HACS, or copy `custom_components/priority_state/` into your Home Assistant `custom_components` directory. Restart Home Assistant after installation.
+On Home Assistant 2026.11 or later, open **Settings → Marketplace → Add from link** and enter `https://github.com/jeremy-patterson/hacs-state-manager`. Open **Priority State** and select **Install**. Restart Home Assistant when prompted after an update.
+
+On Home Assistant 2026.4 through 2026.10, install through HACS and restart afterward. For a manual installation, copy `custom_components/priority_state/` into your Home Assistant `custom_components` directory and restart.
 
 ## Initial setup
 

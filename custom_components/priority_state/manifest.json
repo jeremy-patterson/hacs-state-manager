@@ -4,6 +4,10 @@
   "after_dependencies": [
     "http"
   ],
+  "categories": [
+    "helpers.calculate_value",
+    "lighting"
+  ],
   "codeowners": [
     "@jeremy-patterson"
   ],
